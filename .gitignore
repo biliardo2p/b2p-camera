@@ -1,0 +1,21 @@
+# Android Studio / Gradle
+*.iml
+.gradle
+.kotlin
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+
+# Firma dell'app: MAI su GitHub (copia di sicurezza a parte)
+/chiavi
+*.jks
+*.keystore
+
+# APK compilati
+/app/release
+*.apk
+*.aab

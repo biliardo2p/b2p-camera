@@ -1,0 +1,168 @@
+# B2P Camera – app Android per le dirette dal telefono
+
+Versione 0.7.3 (10/11/2026). Prima app del circolo per trasmettere dalla fotocamera del telefono a YouTube o Facebook,
+senza pubblicità né watermark. Uso personale: si installa a mano (APK), non passa dal Play Store.
+
+**Stato**: 09/11/2026 progetto creato in `C:\Android\B2PCamera` sul PC personale, build riuscita, provata sul telefono:
+anteprima e comandi funzionano. Manca la prova di una diretta vera.
+(Il primo download di Gradle era fallito con un errore 504 temporaneo: basta rifare il Sync.)
+
+## Novità della 0.7.3 (10/11/2026)
+- Overlay vuoto il 10/11: non era l'app. La gara di prova (data 9/11) era "in corso" solo in regia e non era mai stata pubblicata;
+  `?overlay&live` segue solo le gare **pubblicate** in corso, altrimenti quelle in programma da oggi in poi. Dopo aver messo in corso
+  una gara premere sempre PUBBLICA, anche se il pulsante è verde.
+- Restano le correzioni vere: ottimizzazione R8 spenta (APK che si chiudeva) e filtri rimessi quando il motore grafico riparte,
+  con riavvio del "disegnatore" dell'overlay (`filtroOverlay.view = fotoOverlay`). Tolte le prove della 0.7.2 (pagine non trasparenti,
+  pressione lunga su 🏷). versionCode 5.
+
+## Novità della 0.7.1 (10/11/2026)
+- **APK release che si chiudeva all'avvio**: colpa dell'ottimizzazione R8 (`optimization { enable = true }` del modello di progetto),
+  che rovina le classi della libreria caricate per nome. Spenta in `app/build.gradle.kts`. versionCode 3, versionName 0.7.1.
+- **Overlay acceso ma invisibile dopo essere usciti dall'app**: fuori diretta, quando l'app va in secondo piano la libreria spegne
+  il motore grafico e cancella tutti i filtri (bolla e overlay). Ora `avviaAnteprima()` li rimette quando il motore riparte.
+- L'overlay ricorda se era acceso (si riaccende da solo all'avvio).
+- Reinstallare togliendo la versione di Android Studio cancella le impostazioni: server, chiave, email/password, spunta
+  "Segui le gare di prova".
+
+## Novità della 0.7 – risparmio schermo
+- Lo schermo resta sempre acceso (FLAG_KEEP_SCREEN_ON, dalla 0.1): se si spegne o si esce dall'app, Android toglie la fotocamera
+  e la diretta si ferma. Quindi in diretta: niente tasto di accensione, niente altre app, meglio "Non disturbare".
+- **Risparmio schermo**: in diretta, dopo 30 secondi senza tocchi (⚙ → Risparmio schermo; 0 = mai) luminosità al minimo,
+  pulsanti nascosti e velo quasi nero con "🔴 In diretta · Mbit/s". Il primo tocco riaccende soltanto (non diventa un comando).
+  Con ⚙ aperta non scatta. Si spegne da solo quando la diretta finisce o cade.
+
+## Come fare l'APK (installabile senza cavo)
+- **Veloce (di prova)**: Build → Build App Bundle(s) / APK(s) → Build APK(s) → "locate" → `app\build\outputs\apk\debug\app-debug.apk`.
+  È firmato con la chiave di debug di questo PC.
+- **Definitivo (consigliato)**: Build → Generate Signed App Bundle or APK… → APK → *Create new…* keystore
+  (es. `C:\Android\chiavi\b2pcamera.jks`, alias `b2pcamera`, password da conservare) → variante **release** →
+  `app\release\app-release.apk`. **Il keystore e le password vanno conservati** (copia di sicurezza fuori dal PC, mai su GitHub):
+  servono per tutti gli aggiornamenti futuri; con un'altra chiave Android rifiuta l'aggiornamento.
+- Prima installazione della versione release: disinstallare la versione installata da Android Studio (firma diversa);
+  si perdono le impostazioni (server, chiave, email): reinserirle.
+- Sul telefono: copiare l'APK (cavo, Drive, WhatsApp a sé stessi), aprirlo da "File", consentire "Installa app sconosciute"
+  per quell'app, Installa. Per aggiornare: nuovo APK con lo stesso keystore e versionCode più alto
+  (`app/build.gradle.kts`, `versionCode` e `versionName`), si installa sopra mantenendo le impostazioni.
+
+## Novità della 0.6
+- **Icone Material** (file `res/drawable/ic_*.xml`, stile `PulsanteIcona` in `res/values/pulsanti.xml`) che cambiano con lo stato:
+  microfono/microfono barrato e videocamera/videocamera barrata (sfondo rosso quando spenti), overlay (blu se acceso),
+  fuoco pieno = AUTO / vuoto = MAN (blu), LIVE ● / STOP ■. Il fuoco e la bolla stanno in basso accanto ai loro cursori.
+- **Bolla** (`FiltroBolla.kt`, primo filtro, prima dell'overlay): ruota l'immagine fino a ±10° e la ingrandisce quanto basta
+  (cos θ + 16/9·sin θ, ~9% a 3°). Pulsante righello = legge il sensore di gravità e si raddrizza da solo; pressione lunga = 0°;
+  cursore = a mano a passi di 0,1°. Dalla regia: cursore e "📐 In bolla". *Da verificare il verso*: se raddrizza al contrario,
+  basta cambiare il segno in `bollaAutomatica()`.
+- **Qualità** in ⚙: 540p 1,2 Mbit/s · 720p 2,5 · 1080p 4,5 (l'app si riavvia; se il telefono non accetta la risoluzione torna a 720p).
+  A 1080p le pagine dell'overlay sono 1920×1080 con zoom 150%: stessa impaginazione, testo più nitido. Spunta
+  "Abbassa la qualità da sola se la rete rallenta".
+- **Anteprima e stato verso la regia** (`InvioRegia.kt`): con un utente di Firebase (email e password in ⚙ → Regia) il telefono scrive
+  `telefono/stato` ogni 3 s e `telefono/foto` (480×270, JPEG) ogni 2 s solo mentre la regia ha il pannello Onda aperto.
+  Errori nella riga sotto lo stato ("📡 Anteprima: …").
+
+## Novità della 0.5 – telecomando dalla regia
+- Nel pannello **📺 Onda** della regia del sito c'è la sezione **📷 Telefono con B2P Camera**: microfono, immagine/nero,
+  overlay, zoom, fuoco AUTO/MAN con cursore, cambio fotocamera. Il telefono esegue in 1–2 secondi, da qualunque rete.
+- Funziona tramite il nodo `camera` del database Firebase del sito (regole aggiornate: vanno pubblicate nella console).
+  Nuovo file `Telecomando.kt`: ascolta `camera.json` con lo streaming REST di Firebase (una connessione HTTP che resta
+  aperta), senza librerie Firebase. La prima lettura fa solo da punto di partenza; poi a ogni comando nuovo (t)
+  l'app applica solo la voce cambiata (k). I pulsanti premuti sul telefono restano validi finché la regia non cambia la stessa voce.
+- Sullo schermo, sotto lo stato: "📡 Regia collegata / non collegata" e l'ultimo comando ricevuto.
+- In ⚙: spunta **Accetta comandi dalla regia** (predefinito: sì).
+
+## Novità della 0.4 – due overlay
+- Due pagine una sopra l'altra, come i due widget di PRISM: **1 = fascia** (`?overlay&mini&live`) e
+  **2 = riepilogo** a tutto schermo (`?overlay&riepilogo&live`). Dal pannello 📺 Onda della regia il tasto **V** alterna
+  fascia e riepilogo, **N** nasconde tutto: ogni pagina si mostra o si nasconde da sola.
+- In ⚙: due indirizzi (pulsanti "1: Fascia", "2: Riepilogo", 📋 Incolla, ✖ svuota) e la spunta
+  **Segui le gare di prova** (aggiunge `&prova` a entrambi). Il pulsante 🏷 Overlay accende/spegne tutti e due.
+- Le due pagine finiscono nella stessa "foto" (una sola copia nel video).
+- Provata la 0.3 il 09/11: overlay visibile su YouTube. Note: testo un po' morbido (720p a 2,5 Mbit/s compresso da YouTube)
+  e logo piccolo del titolo poco definito (vedi "Cosa manca").
+
+## Novità della 0.3 – overlay web
+- Pulsante **🏷 Overlay ON/OFF**: mette sopra il video una pagina web con sfondo trasparente,
+  di base il mini-overlay del sito `https://biliardo2p.github.io/?overlay&mini&live`. Si vede nell'anteprima e va in diretta.
+- In ⚙ (sezione Overlay): indirizzo della pagina (pulsanti "Mini-overlay sito" e "📋 Incolla overlay"; vuoto = nessuno)
+  e **Zoom %** (100 = 1 pixel della pagina per pixel del video, come la sorgente Browser 1280×720 di OBS).
+  Salvando, la pagina si ricarica (sostituisce il trucco `&r=N` di PRISM).
+- Come funziona: WebView invisibile 1280×720 dietro la schermata → 10 "foto" al secondo dal thread principale su due
+  Bitmap usate a turno → ImageView → filtro `ViewFilterRender` della libreria, che la stampa sopra la fotocamera.
+- Con 📷 OFF in diretta sparisce anche l'overlay (va tutto nero).
+
+## Novità della 0.2
+- 📷 OFF: ora in diretta va davvero un'immagine nera (prima YouTube restava fermo sull'ultimo fotogramma con la rotellina,
+  perché non riceveva più fotogrammi). La fotocamera resta accesa: l'anteprima si vede ancora, zoom e fuoco funzionano;
+  la scritta in alto ricorda che in onda c'è il nero.
+- ⚙ Server: pulsanti **📋 Incolla server**, **📋 Incolla chiave** e **🗑 Cancella chiave**; tastiera giusta per l'indirizzo;
+  la finestra si restringe quando esce la tastiera e si può scorrere.
+
+## Cosa fa la 0.1
+- Anteprima a tutto schermo, orizzontale, 1280×720 a 30 fps, 2,5 Mbit/s (scende da sola se la rete rallenta).
+- 🎤 microfono acceso/spento · 📷 fotocamera accesa/spenta (da spenta va in onda un'immagine nera, l'audio continua; corretto nella 0.2).
+- Fuoco AUTO (tocca l'immagine per mettere a fuoco un punto) oppure MAN con il cursore (0 = lontano, 100 = vicinissimo).
+- Cursore dello zoom · 🔄 fotocamera anteriore/posteriore.
+- ⚙ Server: server RTMP (pulsanti già pronti per YouTube e Facebook) + chiave di streaming, salvati nel telefono.
+  La chiave resta nascosta (è come una password: niente screenshot).
+- Se cade la rete riprova da solo fino a 10 volte.
+
+## Cosa manca (prossime versioni)
+1. (fatto nella 0.3) Mini-overlay del sito sopra il video.
+2. (fatto nella 0.5) Comando da remoto dalla regia tramite Firebase. Possibile seguito: il telefono che manda alla regia il suo stato (in diretta, Mbit/s, batteria).
+3. Diretta in verticale, registrazione locale. (Scelta della qualità: fatta nella 0.6.)
+4. Logo piccolo nel titolo dell'overlay: nella WebView del telefono (disegno software) un'immagine grande ridotta a 28 px
+   viene seghettata; soluzione lato sito: una versione piccola del logo (es. 56 px di altezza) solo per overlay/mini.
+5. Schermata ⚙ in verticale, separata, per non avere la tastiera sopra i campi.
+6. Telecronaca: oggi basta un microfono a filo o un radiomicrofono USB-C collegato al telefono (Android lo usa da solo);
+   possibile seguito: scelta del microfono in ⚙ (MicrophoneSource.setPreferredDevice).
+
+## Come è fatta
+- Linguaggio **Kotlin**, una sola schermata: `MainActivity.kt` (logica) + `res/layout/activity_main.xml` (aspetto) + `Telecomando.kt` (comandi dalla regia).
+- Libreria **RootEncoder** di pedroSG94 (open source, Apache 2.0) per codifica e invio RTMP/RTMPS:
+  `com.github.pedroSG94.RootEncoder:library:2.8.1`, scaricata da JitPack.
+- Fuoco manuale: `disableAutoFocus()` + `LENS_FOCUS_DISTANCE` di Camera2 (in diottrie; il massimo dipende dalla lente).
+  Su alcuni telefoni non c'è: l'app lo dice con un messaggio.
+
+## Prima installazione (sul PC di casa)
+1. Scaricare e installare **Android Studio** da https://developer.android.com/studio (lasciare tutte le opzioni predefinite;
+   al primo avvio scarica l'Android SDK, qualche GB).
+2. **New Project → Empty Views Activity** (attenzione: *Views*, non "Empty Activity" che usa Compose):
+   - Name: `B2P Camera`
+   - Package name: `it.biliardo2p.camera`
+   - Save location: **fuori da OneDrive**, es. `C:\Android\B2PCamera` (la cartella build cambia di continuo e OneDrive impazzisce)
+   - Language: Kotlin · Minimum SDK: API 24 · Build configuration language: Kotlin DSL
+3. Aspettare la fine del primo "Gradle sync" (barra in basso).
+4. File `settings.gradle.kts`: nel blocco `dependencyResolutionManagement { repositories { ... } }` aggiungere
+   ```kotlin
+   maven { url = uri("https://jitpack.io") }
+   ```
+5. File `app/build.gradle.kts`: nel blocco `dependencies { ... }` aggiungere
+   ```kotlin
+   implementation("com.github.pedroSG94.RootEncoder:library:2.8.1")
+   ```
+   e poi in alto **Sync Now**.
+6. File `app/src/main/AndroidManifest.xml`:
+   - subito dopo la riga `<manifest ...>` aggiungere
+     ```xml
+     <uses-permission android:name="android.permission.INTERNET" />
+     <uses-permission android:name="android.permission.CAMERA" />
+     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+     <uses-feature android:name="android.hardware.camera" android:required="true" />
+     ```
+   - nel tag `<activity android:name=".MainActivity" ...` aggiungere l'attributo
+     `android:screenOrientation="sensorLandscape"`
+7. Sostituire per intero `MainActivity.kt` e `res/layout/activity_main.xml` con quelli di questa cartella.
+8. Telefono: Impostazioni → Info sul telefono → toccare 7 volte "Numero build" → compaiono le **Opzioni sviluppatore** →
+   attivare **Debug USB**. Collegare il telefono al PC con il cavo e accettare sul telefono.
+9. In Android Studio il telefono compare in alto: premere ▶ **Run**. L'app si installa e si apre.
+
+## Problemi già previsti
+- *"Module was compiled with an incompatible version of Kotlin"*: la 2.8.1 è compilata con Kotlin 2.4.
+  Soluzione rapida: usare `library:2.7.5` al punto 5; oppure aggiornare Android Studio.
+- *Failed to resolve com.github.pedroSG94...*: manca la riga di JitPack del punto 4 (o è nel blocco `pluginManagement` sbagliato).
+- *"Questo telefono non accetta 1280×720"*: dirlo a Claude, si abbassa la risoluzione.
+- Per avere un file APK da passare ad altri telefoni: Build → Build App Bundle(s) / APK(s) → Build APK(s).
+
+## Server
+- YouTube: `rtmp://a.rtmp.youtube.com/live2` + chiave dalla Cabina di regia (canale B2P).
+- Facebook: `rtmps://live-api-s.facebook.com:443/rtmp` + chiave da Live Producer
+  (oggi la Pagina non può ancora trasmettere: chiave della diretta dal profilo di Enrico).
