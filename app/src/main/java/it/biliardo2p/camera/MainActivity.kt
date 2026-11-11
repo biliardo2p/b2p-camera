@@ -1,6 +1,6 @@
 package it.biliardo2p.camera
 
-// B2P Camera – versione 0.7 (risparmio schermo)
+// B2P Camera – versione 0.8 (qualità dalla regia)
 // Una sola schermata: anteprima della fotocamera, pulsanti a destra, cursori in basso (zoom, fuoco, bolla).
 // La parte difficile (codifica video/audio e invio RTMP) la fa la libreria RootEncoder.
 // Altri file: Telecomando.kt (comandi dalla regia), InvioRegia.kt (stato e anteprima verso la regia),
@@ -595,6 +595,14 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             "gira" -> { camera.switchCamera(); "cambio fotocamera" }
             "rot" -> { impostaBolla(c.optDouble("rot", 0.0).toFloat()); String.format(Locale.ITALY, "bolla %.1f°", angoloBolla) }
             "bolla" -> { bollaAutomatica(); "metti in bolla" }
+            "q" -> {
+                // Qualità dalla regia: l'app si riavvia con la nuova risoluzione (solo fuori diretta)
+                val q = c.optString("q")
+                if (q !in listOf("540", "720", "1080") || q == qualita.codice) return
+                pref().edit().putString("qualita", q).apply()
+                if (stream.isStreaming) "qualità ${q}p dalla prossima diretta"
+                else { recreate(); return }
+            }
             else -> return
         }
         txtRegia.text = "📡 Regia: $testo"
