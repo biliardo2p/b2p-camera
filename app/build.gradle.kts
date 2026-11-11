@@ -2,6 +2,11 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+// Firma automatica, solo quando l'APK lo compila GitHub (.github/workflows/apk.yml):
+// il keystore arriva dai "segreti" del repository. Sul PC queste variabili non ci sono
+// e si firma come sempre con Build → Generate Signed App Bundle or APK.
+val keystoreGitHub: String? = System.getenv("B2P_KEYSTORE")
+
 android {
     namespace = "it.biliardo2p.camera"
     compileSdk {
@@ -18,8 +23,20 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (keystoreGitHub != null) {
+            create("github") {
+                storeFile = file(keystoreGitHub)
+                storePassword = System.getenv("B2P_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("B2P_KEY_ALIAS")
+                keyPassword = System.getenv("B2P_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (keystoreGitHub != null) signingConfig = signingConfigs.getByName("github")
             // Ottimizzazione (R8) spenta: con lei accesa l'APK release si chiudeva subito all'avvio (10/11/2026).
             // La libreria RootEncoder usa classi caricate "per nome" che l'ottimizzatore toglie o rinomina.
             optimization {

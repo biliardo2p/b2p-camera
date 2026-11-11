@@ -31,6 +31,17 @@ anteprima e comandi funzionano. Manca la prova di una diretta vera.
   pulsanti nascosti e velo quasi nero con "🔴 In diretta · Mbit/s". Il primo tocco riaccende soltanto (non diventa un comando).
   Con ⚙ aperta non scatta. Si spegne da solo quando la diretta finisce o cade.
 
+## Repository e APK automatico (dall'11/11/2026)
+- Codice su GitHub: `biliardo2p/b2p-camera` (privato). Sul PC: File → New → Project from Version Control; prima di lavorare
+  **Pull**, dopo **Commit e Push**. Il keystore (`chiavi/`) non va mai nel repository (escluso da `.gitignore`).
+- **APK automatico**: a ogni modifica su `main` GitHub Actions (`.github/workflows/apk.yml`) compila l'APK firmato e lo mette
+  in **Releases** (`v<versionName>`, file `B2PCamera-<versione>.apk`), da scaricare anche dal telefono (con l'accesso a GitHub,
+  il repository è privato). Si può avviare a mano: Actions → APK → Run workflow.
+- Firma: 4 segreti in Settings → Secrets and variables → Actions: `B2P_KEYSTORE_BASE64` (il .jks in base64),
+  `B2P_KEYSTORE_PASSWORD`, `B2P_KEY_ALIAS`, `B2P_KEY_PASSWORD`. `app/build.gradle.kts` usa la firma solo se trova
+  la variabile `B2P_KEYSTORE` (cioè su GitHub); sul PC si firma come prima con la procedura guidata.
+- Per una versione nuova aumentare `versionCode` e `versionName`: con lo stesso versionName l'APK in Releases viene sostituito.
+
 ## Come fare l'APK (installabile senza cavo)
 - **Veloce (di prova)**: Build → Build App Bundle(s) / APK(s) → Build APK(s) → "locate" → `app\build\outputs\apk\debug\app-debug.apk`.
   È firmato con la chiave di debug di questo PC.
