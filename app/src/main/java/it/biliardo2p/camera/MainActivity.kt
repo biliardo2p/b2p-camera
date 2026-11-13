@@ -1,6 +1,6 @@
 package it.biliardo2p.camera
 
-// B2P Camera – versione 0.8 (qualità dalla regia)
+// B2P Camera – versione 0.9 (esposizione)
 // Una sola schermata: anteprima della fotocamera, pulsanti a destra, cursori in basso (zoom, fuoco, bolla).
 // La parte difficile (codifica video/audio e invio RTMP) la fa la libreria RootEncoder.
 // Altri file: Telecomando.kt (comandi dalla regia), InvioRegia.kt (stato e anteprima verso la regia),
@@ -116,6 +116,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private lateinit var barFuoco: SeekBar
     private lateinit var barBolla: SeekBar
     private lateinit var txtBolla: TextView
+    private lateinit var btnEsposizione: MaterialButton
+    private lateinit var barEsposizione: SeekBar
+    private lateinit var txtEsposizione: TextView
 
     private var cameraAccesa = true
     private var fuocoManuale = false
@@ -124,6 +127,10 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private var risparmioAttivo = false
     private var ignoraGesto = false   // il tocco che riaccende lo schermo non deve diventare un comando
     private val risparmio = Runnable { attivaRisparmio() }
+
+    // --- Esposizione: blocco (AE lock) e correzione in EV (più chiaro/più scuro) ---
+    private var esposizioneBloccata = false
+    private var indiceEv = 0          // passi di correzione della fotocamera (ognuno vale passoEv EV)
 
     // --- Bolla (raddrizzare l'immagine) ---
     private val filtroBolla = FiltroBolla()
@@ -186,6 +193,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         barFuoco = findViewById(R.id.barFuoco)
         barBolla = findViewById(R.id.barBolla)
         txtBolla = findViewById(R.id.txtBolla)
+        btnEsposizione = findViewById(R.id.btnEsposizione)
+        barEsposizione = findViewById(R.id.barEsposizione)
+        txtEsposizione = findViewById(R.id.txtEsposizione)
 
         val permessi = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
         if (permessi.all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }) {
@@ -248,7 +258,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         btnCam.setOnClickListener { impostaCamera(!cameraAccesa) }
         btnFuoco.setOnClickListener { impostaFuocoManuale(!fuocoManuale) }
         btnOverlay.setOnClickListener { impostaOverlay(!overlayAttivo) }
-        findViewById<Button>(R.id.btnGira).setOnClickListener { camera.switchCamera() }
+        findViewById<Button>(R.id.btnGira).setOnClickListener { giraCamera() }
+        btnEsposizione.setOnClickListener { impostaBloccoEsposizione(!esposizioneBloccata) }
+        btnEsposizione.setOnLongClickListener { impostaEv(0f); true }
         findViewById<Button>(R.id.btnImpostazioni).setOnClickListener { mostraImpostazioni() }
         findViewById<Button>(R.id.btnBolla).setOnClickListener { bollaAutomatica() }
         findViewById<Button>(R.id.btnBolla).setOnLongClickListener { impostaBolla(0f); true }
@@ -256,6 +268,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         barZoom.setOnSeekBarChangeListener(cursore { valore -> impostaZoom(valore) })
         barFuoco.setOnSeekBarChangeListener(cursore { valore -> impostaFuoco(valore) })
         barBolla.setOnSeekBarChangeListener(cursore { valore -> impostaBolla((valore - 100) / 10f) })
+        barEsposizione.setOnSeekBarChangeListener(cursore { valore -> impostaEv((valore - 20) / 10f) })
 
         avviaCollegamenti()
         orologio.post(battito)
@@ -273,6 +286,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         val eraFermo = !gl.isRunning()
         stream.startPreview(anteprima)
         if (eraFermo) {
+            // anche la fotocamera è ripartita da zero: si rimettono anti-sfarfallio ed esposizione
+            orologio.postDelayed({ riapplicaEsposizione() }, 1500)
             gl.addFilter(filtroBolla)
             if (overlayAttivo) {
                 // Spegnendo il motore la libreria ha fermato anche il "disegnatore" del filtro:
@@ -504,6 +519,68 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         }
     }
 
+    // ---------------- Esposizione ----------------
+    //
+    // L'esposizione automatica cambia la luminosità quando qualcuno passa davanti o le luci cambiano.
+    // - Lucchetto: blocca l'esposizione com'è in quel momento (CONTROL_AE_LOCK).
+    // - Cursore: correzione da −2 a +2 EV (CONTROL_AE_EXPOSURE_COMPENSATION), nei passi che la fotocamera permette.
+    // - Sempre: anti-sfarfallio a 50 Hz, la frequenza della corrente in Italia (luci al neon e LED).
+    // Pressione lunga sul lucchetto = correzione a 0. Tutto passa da setCustomRequest come il fuoco manuale.
+
+    private fun caratteristiche(): CameraCharacteristics? = try {
+        (getSystemService(Context.CAMERA_SERVICE) as CameraManager).getCameraCharacteristics(camera.getCurrentCameraId())
+    } catch (e: Exception) { null }
+
+    private fun passoEv(): Float = caratteristiche()?.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.toFloat() ?: 0f
+
+    private fun impostaEv(valore: Float) {
+        val car = caratteristiche()
+        val intervallo = car?.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+        val passo = passoEv()
+        if (intervallo == null || passo <= 0f || intervallo.lower == intervallo.upper) {
+            Toast.makeText(this, "Questa fotocamera non permette di correggere l'esposizione", Toast.LENGTH_LONG).show()
+            return
+        }
+        indiceEv = Math.round(valore.coerceIn(-2f, 2f) / passo).coerceIn(intervallo.lower, intervallo.upper)
+        camera.setCustomRequest { it.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, indiceEv) }
+        aggiornaEsposizione()
+    }
+
+    private fun impostaBloccoEsposizione(blocca: Boolean) {
+        if (blocca && caratteristiche()?.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == false) {
+            Toast.makeText(this, "Questa fotocamera non permette di bloccare l'esposizione", Toast.LENGTH_LONG).show()
+            return
+        }
+        esposizioneBloccata = blocca
+        camera.setCustomRequest { it.set(CaptureRequest.CONTROL_AE_LOCK, blocca) }
+        aggiornaEsposizione()
+    }
+
+    private fun aggiornaEsposizione() {
+        val ev = indiceEv * passoEv()
+        barEsposizione.progress = Math.round(ev * 10) + 20
+        txtEsposizione.text = if (indiceEv == 0) "0 EV" else String.format(Locale.ITALY, "%+.1f EV", ev)
+        aggiornaPulsanti()
+    }
+
+    /** Anti-sfarfallio, correzione e blocco: da rimettere quando la fotocamera riparte (avvio, cambio fotocamera). */
+    private fun riapplicaEsposizione() {
+        camera.setCustomRequest {
+            it.set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_50HZ)
+            it.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, indiceEv)
+            it.set(CaptureRequest.CONTROL_AE_LOCK, esposizioneBloccata)
+        }
+    }
+
+    private fun giraCamera() {
+        camera.switchCamera()
+        // L'altra fotocamera ha passi diversi: si riparte da esposizione automatica e correzione 0
+        indiceEv = 0
+        esposizioneBloccata = false
+        fuocoManuale = false
+        orologio.postDelayed({ riapplicaEsposizione(); aggiornaEsposizione() }, 1500)
+    }
+
     // ---------------- Bolla ----------------
 
     /** Ruota l'immagine di pochi gradi (positivi = senso antiorario), al massimo ±10°. */
@@ -592,7 +669,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
                 impostaZoom(barZoom.progress)
                 "zoom ${barZoom.progress}%"
             }
-            "gira" -> { camera.switchCamera(); "cambio fotocamera" }
+            "gira" -> { giraCamera(); "cambio fotocamera" }
+            "ael" -> { impostaBloccoEsposizione(c.optBoolean("ael", false)); if (esposizioneBloccata) "esposizione bloccata" else "esposizione automatica" }
+            "ev" -> { impostaEv(c.optDouble("ev", 0.0).toFloat()); "esposizione " + txtEsposizione.text }
             "rot" -> { impostaBolla(c.optDouble("rot", 0.0).toFloat()); String.format(Locale.ITALY, "bolla %.1f°", angoloBolla) }
             "bolla" -> { bollaAutomatica(); "metti in bolla" }
             "q" -> {
@@ -613,6 +692,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private val battito = object : Runnable {
         override fun run() {
             battiti++
+            if (battiti == 2) riapplicaEsposizione()   // la fotocamera ormai è partita: anti-sfarfallio 50 Hz
             if (battiti % 3 == 0) inviaStato()
             val guarda = telecomando?.ultimaGuarda ?: 0L
             if (battiti % 2 == 0 && System.currentTimeMillis() - guarda < 40_000) inviaAnteprima()
@@ -639,6 +719,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             .put("zoom", barZoom.progress)
             .put("fuoco", barFuoco.progress)
             .put("rot", angoloBolla.toDouble())
+            .put("ael", esposizioneBloccata)
+            .put("ev", Math.round(indiceEv * passoEv() * 10) / 10.0)
             .put("q", qualita.nome)
             .put("t", System.currentTimeMillis()))
     }
@@ -816,6 +898,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
 
         btnFuoco.setIconResource(if (fuocoManuale) R.drawable.ic_filter_center_focus else R.drawable.ic_center_focus_strong)
         btnFuoco.backgroundTintList = if (fuocoManuale) coloreAcceso else coloreNormale
+
+        btnEsposizione.setIconResource(if (esposizioneBloccata) R.drawable.ic_lock else R.drawable.ic_lock_open)
+        btnEsposizione.backgroundTintList = if (esposizioneBloccata) coloreAcceso else coloreNormale
         barFuoco.isEnabled = fuocoManuale
 
         orologio.removeCallbacks(statoSubito)
