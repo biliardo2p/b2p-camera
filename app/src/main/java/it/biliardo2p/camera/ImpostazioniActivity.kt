@@ -1,0 +1,371 @@
+package it.biliardo2p.camera
+
+// Impostazioni (dalla 26.13.0): una schermata a parte, al posto della vecchia finestra lunga, divisa in schede
+// Diretta · Video · Overlay · Regia · Schermo. Si può tenere anche in verticale, così la tastiera non copre i campi.
+// Salva = scrive le preferenze e torna alla ripresa (che applica le modifiche); Annulla o Indietro = non cambia niente.
+
+import android.app.Activity
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.Typeface
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.tabs.TabLayout
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
+import java.util.concurrent.Executors
+
+class ImpostazioniActivity : AppCompatActivity() {
+
+    companion object {
+        /** Indirizzi predefiniti delle due pagine dell'overlay (fascia e riepilogo), usati anche dalla ripresa. */
+        val CHIAVI_OVERLAY = arrayOf("overlay", "overlay2")
+        val OVERLAY_PREDEFINITI = arrayOf(
+            "https://biliardo2p.github.io/?overlay&mini&live",
+            "https://biliardo2p.github.io/?overlay&riepilogo&live"
+        )
+        const val EXTRA_SCHEDA = "scheda"   // scheda da aprire: 0 Diretta, 1 Video, 2 Overlay, 3 Regia, 4 Schermo
+        private val SCHEDE = listOf("Diretta", "Video", "Overlay", "Regia", "Schermo")
+        private val QUALITA = listOf(
+            "540" to "540p · 1,2 Mbit/s – rete debole",
+            "720" to "720p · 2,5 Mbit/s – consigliata",
+            "1080" to "1080p · 4,5 Mbit/s – testo più nitido, serve una rete buona",
+        )
+    }
+
+    private lateinit var pref: SharedPreferences
+    private val rete = Executors.newSingleThreadExecutor()
+    private val pannelli = ArrayList<View>()
+
+    // Campi
+    private lateinit var campoToken: TextInputEditText
+    private lateinit var txtToken: TextView
+    private lateinit var campoServer: TextInputEditText
+    private lateinit var campoChiave: TextInputEditText
+    private lateinit var gruppoQualita: RadioGroup
+    private lateinit var spuntaAdatta: CheckBox
+    private lateinit var campiOverlay: List<TextInputEditText>
+    private lateinit var spuntaProva: CheckBox
+    private lateinit var campoZoom: TextInputEditText
+    private lateinit var spuntaRegia: CheckBox
+    private lateinit var campoEmail: TextInputEditText
+    private lateinit var campoPassword: TextInputEditText
+    private lateinit var campoRisparmio: TextInputEditText
+
+    private val dp get() = resources.displayMetrics.density
+    private fun px(v: Int) = (v * dp).toInt()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        pref = getSharedPreferences("diretta", Context.MODE_PRIVATE)
+
+        val radice = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        radice.addView(intestazione())
+        val schede = TabLayout(this).apply {
+            tabMode = TabLayout.MODE_SCROLLABLE
+            SCHEDE.forEach { addTab(newTab().setText(it)) }
+        }
+        radice.addView(schede)
+
+        pannelli += pannelloDiretta()
+        pannelli += pannelloVideo()
+        pannelli += pannelloOverlay()
+        pannelli += pannelloRegia()
+        pannelli += pannelloSchermo()
+        val contenitore = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        pannelli.forEach { contenitore.addView(it) }
+        radice.addView(ScrollView(this).apply { addView(contenitore) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        setContentView(radice)
+
+        // Margini per barra di stato e tastiera (edge-to-edge)
+        ViewCompat.setOnApplyWindowInsetsListener(radice) { v, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            v.setPadding(b.left, b.top, b.right, b.bottom)
+            insets
+        }
+
+        schede.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(t: TabLayout.Tab) { mostra(t.position) }
+            override fun onTabUnselected(t: TabLayout.Tab) {}
+            override fun onTabReselected(t: TabLayout.Tab) {}
+        })
+        val iniziale = intent.getIntExtra(EXTRA_SCHEDA, pref.getInt("schedaImpostazioni", 0)).coerceIn(0, SCHEDE.size - 1)
+        schede.getTabAt(iniziale)?.select()
+        mostra(iniziale)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { setResult(Activity.RESULT_CANCELED); finish() }
+        })
+    }
+
+    private fun mostra(n: Int) {
+        pannelli.forEachIndexed { i, v -> v.visibility = if (i == n) View.VISIBLE else View.GONE }
+        pref.edit().putInt("schedaImpostazioni", n).apply()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        rete.shutdownNow()
+    }
+
+    // ---------------- Intestazione: titolo, versione, Annulla / Salva ----------------
+
+    private fun intestazione(): View {
+        val versione = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(16), px(8), px(8), px(4))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(context).apply { text = "Impostazioni"; textSize = 22f; setTypeface(typeface, Typeface.BOLD) })
+                addView(TextView(context).apply { text = "B2P Camera $versione"; textSize = 12f; alpha = 0.7f })
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(MaterialButton(context, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+                text = "Annulla"; setOnClickListener { setResult(Activity.RESULT_CANCELED); finish() }
+            })
+            addView(MaterialButton(context).apply { text = "Salva"; setOnClickListener { salva() } })
+        }
+    }
+
+    // ---------------- Schede ----------------
+
+    private fun pannelloDiretta(): View {
+        campoToken = TextInputEditText(this)
+        txtToken = nota(descriviToken())
+        campoServer = TextInputEditText(this)
+        campoChiave = TextInputEditText(this)
+        return pannello(
+            scheda("Facebook – diretta con un tocco",
+                nota("Con il token, LIVE (o “Avvia diretta” dalla regia) crea da sola la diretta sul tuo profilo. " +
+                        "Il token è come una password: non mostrarlo e non mandarlo in chat."),
+                campo(campoToken, "Token di Facebook (publish_video)", pref.getString("fbToken", ""), segreto = true),
+                riga(
+                    bottone("📋 Incolla") { incolla(campoToken); verificaToken() },
+                    bottone("Verifica") { verificaToken() },
+                    bottone("🗑 Cancella") { campoToken.setText(""); txtToken.text = descriviToken("") },
+                ),
+                txtToken,
+            ),
+            scheda("Altro server – YouTube o RTMP",
+                nota("Usato da LIVE quando scegli “Server” (YouTube) o se non c'è il token di Facebook."),
+                riga(
+                    bottone("YouTube") { campoServer.setText("rtmp://a.rtmp.youtube.com/live2") },
+                    bottone("Facebook (chiave)") { campoServer.setText("rtmps://live-api-s.facebook.com:443/rtmp") },
+                ),
+                campo(campoServer, "Server RTMP", pref.getString("server", ""), tipo = InputType.TYPE_TEXT_VARIATION_URI),
+                riga(bottone("📋 Incolla server") { incolla(campoServer) }),
+                campo(campoChiave, "Chiave di streaming", pref.getString("chiave", ""), segreto = true),
+                riga(
+                    bottone("📋 Incolla chiave") { incolla(campoChiave) },
+                    bottone("🗑 Cancella") { campoChiave.setText("") },
+                ),
+            ),
+        )
+    }
+
+    private fun pannelloVideo(): View {
+        val attuale = pref.getString("qualita", "720") ?: "720"
+        gruppoQualita = RadioGroup(this).apply {
+            QUALITA.forEachIndexed { n, (codice, etichetta) ->
+                addView(RadioButton(context).apply { id = 1000 + n; text = etichetta; isChecked = codice == attuale })
+            }
+        }
+        spuntaAdatta = CheckBox(this).apply {
+            text = "Abbassa la qualità da sola se la rete rallenta"; isChecked = pref.getBoolean("adatta", true)
+        }
+        return pannello(
+            scheda("Qualità della diretta",
+                gruppoQualita,
+                nota("Cambiando qualità la ripresa si riavvia (2–3 secondi). In diretta vale dalla prossima. " +
+                        "Si può scegliere anche dalla regia, fuori diretta."),
+            ),
+            scheda("Rete", spuntaAdatta,
+                nota("Consigliato acceso: con il segnale debole l'immagine peggiora un po' ma la diretta non si blocca.")),
+        )
+    }
+
+    private fun pannelloOverlay(): View {
+        campiOverlay = List(2) { TextInputEditText(this) }
+        spuntaProva = CheckBox(this).apply {
+            text = "Segui le gare di prova (aggiunge &prova)"; isChecked = pref.getBoolean("prova", false)
+        }
+        campoZoom = TextInputEditText(this)
+        fun pagina(i: Int, titolo: String, nota: String) = scheda(titolo,
+            nota(nota),
+            campo(campiOverlay[i], "Indirizzo (vuoto = nessuna pagina)", pref.getString(CHIAVI_OVERLAY[i], OVERLAY_PREDEFINITI[i]),
+                tipo = InputType.TYPE_TEXT_VARIATION_URI),
+            riga(
+                bottone("Predefinito") { campiOverlay[i].setText(OVERLAY_PREDEFINITI[i]) },
+                bottone("📋 Incolla") { incolla(campiOverlay[i]) },
+                bottone("✖ Svuota") { campiOverlay[i].setText("") },
+            ),
+        )
+        return pannello(
+            scheda("Gare seguite", spuntaProva,
+                nota("Acceso per le prove con una gara segnata come prova. “Avvia diretta” dalla regia lo imposta da solo.")),
+            pagina(0, "Fascia in basso", "Il mini-overlay del sito con l'incontro in corso."),
+            pagina(1, "Riepilogo a tutto schermo", "Compare al posto della fascia con il tasto V del pannello Onda."),
+            scheda("Dimensione",
+                campo(campoZoom, "Zoom %", pref.getInt("zoomOverlay", 100).toString(), tipo = 0, numero = true),
+                nota("100 = come la sorgente Browser 1280×720 di OBS. Salvando, le pagine si ricaricano.")),
+        )
+    }
+
+    private fun pannelloRegia(): View {
+        spuntaRegia = CheckBox(this).apply {
+            text = "Accetta comandi dalla regia (📺 Onda)"; isChecked = pref.getBoolean("telecomando", true)
+        }
+        campoEmail = TextInputEditText(this)
+        campoPassword = TextInputEditText(this)
+        return pannello(
+            scheda("Comandi", spuntaRegia,
+                nota("La regia può cambiare microfono, immagine, overlay, zoom, fuoco, esposizione, qualità e avviare o fermare la diretta.")),
+            scheda("Account del telefono",
+                nota("Serve per mandare alla regia anteprima e stato (utente di Firebase, Authentication → Users). " +
+                        "Senza, i comandi funzionano lo stesso."),
+                campo(campoEmail, "Email", pref.getString("email", ""), tipo = InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS),
+                campo(campoPassword, "Password", pref.getString("password", ""), segreto = true),
+                riga(bottone("📋 Incolla email") { incolla(campoEmail) }, bottone("📋 Incolla password") { incolla(campoPassword) }),
+            ),
+        )
+    }
+
+    private fun pannelloSchermo(): View {
+        campoRisparmio = TextInputEditText(this)
+        return pannello(
+            scheda("Risparmio schermo",
+                campo(campoRisparmio, "Secondi senza tocchi (0 = mai)", pref.getInt("risparmio", 30).toString(), tipo = 0, numero = true),
+                nota("In diretta lo schermo si scurisce e i comandi spariscono; la diretta continua. Il primo tocco lo riaccende.")),
+            scheda("Da sapere",
+                nota("• Lo schermo resta sempre acceso: se si spegne o si esce dall'app, Android ferma la fotocamera.\n" +
+                        "• L'occhio in alto a sinistra nasconde o mostra tutti i comandi.\n" +
+                        "• In diretta conviene attivare “Non disturbare”.")),
+        )
+    }
+
+    // ---------------- Salvataggio ----------------
+
+    private fun salva() {
+        val qualita = QUALITA.getOrNull(gruppoQualita.checkedRadioButtonId - 1000)?.first ?: (pref.getString("qualita", "720") ?: "720")
+        pref.edit()
+            .putString("fbToken", campoToken.text.toString().trim())
+            .putString("server", campoServer.text.toString().trim())
+            .putString("chiave", campoChiave.text.toString().trim())
+            .putString("qualita", qualita)
+            .putBoolean("adatta", spuntaAdatta.isChecked)
+            .putString(CHIAVI_OVERLAY[0], campiOverlay[0].text.toString().trim())
+            .putString(CHIAVI_OVERLAY[1], campiOverlay[1].text.toString().trim())
+            .putBoolean("prova", spuntaProva.isChecked)
+            .putInt("zoomOverlay", campoZoom.text.toString().toIntOrNull()?.coerceIn(10, 400) ?: 100)
+            .putBoolean("telecomando", spuntaRegia.isChecked)
+            .putString("email", campoEmail.text.toString().trim())
+            .putString("password", campoPassword.text.toString())
+            .putInt("risparmio", campoRisparmio.text.toString().toIntOrNull()?.coerceIn(0, 3600) ?: 30)
+            .apply()
+        setResult(Activity.RESULT_OK)
+        finish()
+    }
+
+    // ---------------- Token di Facebook ----------------
+
+    private fun descriviToken(token: String = pref.getString("fbToken", "") ?: ""): String =
+        if (token.isBlank()) "Nessun token: LIVE usa il server della scheda qui sotto."
+        else DirettaFacebook.descrivi(pref.getString("fbNome", "") ?: "", pref.getLong("fbScade", -1L))
+
+    private fun verificaToken() {
+        val t = campoToken.text.toString().trim()
+        if (t.isEmpty()) { txtToken.text = descriviToken(""); return }
+        txtToken.text = "Verifico…"
+        rete.execute {
+            val esito = try {
+                val p = DirettaFacebook.verificaToken(t)
+                pref.edit().putLong("fbScade", p.scadenza).putString("fbNome", p.nome).apply()
+                DirettaFacebook.descrivi(p.nome, p.scadenza) +
+                        if ("publish_video" !in p.permessi && p.permessi.isNotEmpty()) "\n⚠ Manca il permesso publish_video" else ""
+            } catch (e: Exception) { "⚠ " + (e.message ?: "errore") }
+            runOnUiThread { txtToken.text = esito }
+        }
+    }
+
+    // ---------------- Pezzi dell'interfaccia ----------------
+
+    private fun pannello(vararg schede: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(px(12), px(8), px(12), px(24))
+        schede.forEach { addView(it) }
+    }
+
+    /** Riquadro con titolo e contenuto. */
+    private fun scheda(titolo: String, vararg viste: View) = MaterialCardView(this).apply {
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { setMargins(0, px(6), 0, px(6)) }
+        radius = 12 * dp
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(14), px(12), px(14), px(12))
+            addView(TextView(context).apply { text = titolo; textSize = 16f; setTypeface(typeface, Typeface.BOLD) })
+            viste.forEach { addView(it) }
+        })
+    }
+
+    /** Campo con etichetta; segreto = nascosto, con l'occhio per mostrarlo. */
+    private fun campo(campo: TextInputEditText, etichetta: String, valore: String?, tipo: Int = 0,
+                      segreto: Boolean = false, numero: Boolean = false) = TextInputLayout(this).apply {
+        hint = etichetta
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { setMargins(0, px(6), 0, 0) }
+        if (segreto) endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
+        campo.setText(valore)
+        campo.inputType = when {
+            numero -> InputType.TYPE_CLASS_NUMBER
+            segreto -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            else -> InputType.TYPE_CLASS_TEXT or tipo
+        }
+        campo.isSingleLine = true
+        addView(campo)
+    }
+
+    private fun nota(testo: String) = TextView(this).apply {
+        text = testo; textSize = 13f; alpha = 0.75f
+        setPadding(0, px(4), 0, px(4))
+    }
+
+    private fun riga(vararg viste: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        viste.forEach { v -> addView(v, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(px(2), 0, px(2), 0) }) }
+    }
+
+    private fun bottone(testo: String, azione: () -> Unit) =
+        MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = testo; isAllCaps = false; setOnClickListener { azione() }
+        }
+
+    /** Le tastiere spesso nascondono "Incolla" nei campi password: pulsante apposta. */
+    private fun incolla(campo: TextInputEditText) {
+        val appunti = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val t = appunti.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()
+        if (t.isNullOrEmpty()) Toast.makeText(this, "Gli appunti sono vuoti", Toast.LENGTH_SHORT).show()
+        else { campo.setText(t); Toast.makeText(this, "Incollato", Toast.LENGTH_SHORT).show() }
+    }
+}

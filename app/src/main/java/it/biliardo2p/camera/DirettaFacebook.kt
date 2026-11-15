@@ -57,6 +57,17 @@ object DirettaFacebook {
     }
 
     /** Chiude la diretta su Facebook: resta pubblicata come video. */
+    /** "Profilo: X · scade il …" per ⚙ e per i messaggi della ripresa. */
+    fun descrivi(nome: String, scade: Long): String {
+        val quando = when {
+            scade < 0L -> "scadenza da verificare"
+            scade == 0L -> "non scade"
+            else -> "scade il " + SimpleDateFormat("dd/MM/yyyy", Locale.ITALY).format(Date(scade)) +
+                    " (fra " + ((scade - System.currentTimeMillis()) / 86_400_000L) + " giorni)"
+        }
+        return (if (nome.isNotEmpty()) "Profilo: $nome · " else "") + quando
+    }
+
     fun terminaDiretta(token: String, id: String) {
         chiama("POST", "/$id", mapOf("end_live_video" to "true"), token)
     }

@@ -1,6 +1,6 @@
 # B2P Camera – app Android per le dirette dal telefono
 
-Versione 26.12.0 (15/11/2026). Prima app del circolo per trasmettere dalla fotocamera del telefono a YouTube o Facebook,
+Versione 26.13.0 (15/11/2026). Prima app del circolo per trasmettere dalla fotocamera del telefono a YouTube o Facebook,
 senza pubblicità né watermark. Uso personale: si installa a mano (APK), non passa dal Play Store.
 
 **Stato**: 09/11/2026 progetto creato in `C:\Android\B2PCamera` sul PC personale, build riuscita, provata sul telefono:
@@ -36,6 +36,20 @@ anteprima e comandi funzionano. Manca la prova di una diretta vera.
 - `versionCode` = **AA×10000 + major×100 + minor** (26.10.0 = 261000; 26.10.1 = 261001). Major e minor sempre sotto 100.
 - Nuovo anno: major riparte da 1 (27.1.0 = 271000), sempre più grande dei codici dell'anno prima.
 - Release su GitHub `v26.10.0`, file `B2PCamera-26.10.0.apk`. Le versioni fino alla 0.9 (versionCode 1–7) restano come storia.
+
+## Novità della 26.13.0 (15/11/2026) – impostazioni in schede
+
+- ⚙ non apre più una finestra lunga ma una **schermata a parte**, divisa in cinque schede:
+  - **Diretta**: token di Facebook (Incolla · Verifica · Cancella, profilo e scadenza) e, sotto, l'altro server (YouTube/RTMP: server e chiave)
+  - **Video**: qualità 540p / 720p / 1080p e "Abbassa la qualità da sola se la rete rallenta"
+  - **Overlay**: gare di prova, fascia in basso, riepilogo a tutto schermo (Predefinito · Incolla · Svuota), zoom %
+  - **Regia**: accetta comandi dal pannello 📺 Onda, account del telefono per anteprima e stato
+  - **Schermo**: risparmio schermo e due promemoria
+- In alto **Annulla** e **Salva**; il tasto Indietro equivale ad Annulla. Salvando, la ripresa applica tutto come prima
+  (cambio qualità = riavvio della ripresa se non sei in diretta).
+- La schermata si può girare anche **in verticale**: la tastiera non copre più i campi. I campi segreti (token, chiave,
+  password) hanno l'occhio per mostrarli.
+- L'app riapre l'ultima scheda usata; se premi LIVE senza niente configurato si apre la scheda Diretta.
 
 ## Novità della 26.12.0 (15/11/2026) – comandi nascondibili
 - **Occhio** in alto a sinistra (sempre visibile, semitrasparente): nasconde o mostra pulsanti, cursori e scritte, per vedere

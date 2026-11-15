@@ -1,6 +1,6 @@
 package it.biliardo2p.camera
 
-// B2P Camera – versione 26.12.0 (comandi nascondibili)
+// B2P Camera – versione 26.13.0 (impostazioni in schede)
 // Una sola schermata: anteprima della fotocamera, pulsanti a destra, cursori in basso (zoom, fuoco, bolla).
 // La parte difficile (codifica video/audio e invio RTMP) la fa la libreria RootEncoder.
 // Altri file: Telecomando.kt (comandi dalla regia), InvioRegia.kt (stato e anteprima verso la regia),
@@ -141,11 +141,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private var angoloBolla = 0f
 
     // --- Overlay web: due pagine una sopra l'altra (fascia e riepilogo), come i due widget di PRISM ---
-    private val chiaviOverlay = arrayOf("overlay", "overlay2")
-    private val overlayPredefiniti = arrayOf(
-        "https://biliardo2p.github.io/?overlay&mini&live",
-        "https://biliardo2p.github.io/?overlay&riepilogo&live"
-    )
+    private val chiaviOverlay = ImpostazioniActivity.CHIAVI_OVERLAY
+    private val overlayPredefiniti = ImpostazioniActivity.OVERLAY_PREDEFINITI
     private val pagineOverlay = ArrayList<WebView>()
     private lateinit var filtroOverlay: ViewFilterRender
     private lateinit var fotoOverlay: ImageView
@@ -392,7 +389,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         if (tokenFacebook().isEmpty()) {
             if (serverPronto) avviaSuServer() else {
                 Toast.makeText(this, "Prima imposta server e chiave, oppure il token di Facebook (⚙)", Toast.LENGTH_LONG).show()
-                mostraImpostazioni()
+                mostraImpostazioni(0)   // scheda Diretta
             }
             return
         }
@@ -518,15 +515,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         return descriviToken(pref().getString("fbNome", "") ?: "", pref().getLong("fbScade", -1L))
     }
 
-    private fun descriviToken(nome: String, scade: Long): String {
-        val quando = when {
-            scade < 0L -> "scadenza da verificare"
-            scade == 0L -> "non scade"
-            else -> "scade il " + java.text.SimpleDateFormat("dd/MM/yyyy", Locale.ITALY).format(java.util.Date(scade)) +
-                    " (fra " + ((scade - System.currentTimeMillis()) / 86_400_000L) + " giorni)"
-        }
-        return (if (nome.isNotEmpty()) "Profilo: $nome · " else "") + quando
-    }
+    private fun descriviToken(nome: String, scade: Long) = DirettaFacebook.descrivi(nome, scade)
 
     /** Diretta caduta del tutto: si chiude anche su Facebook, senza messaggi (se non riesce, la chiude Facebook). */
     private fun chiudiFacebookInSilenzio() {
@@ -960,161 +949,31 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
 
     // ---------------- Impostazioni ----------------
 
-    private fun mostraImpostazioni() {
-        val pref = pref()
-        fun campo(suggerimento: String, valore: String?, tipo: Int) = EditText(this).apply {
-            hint = suggerimento
-            setText(valore)
-            inputType = tipo
-            imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
-        }
-        val testo = InputType.TYPE_CLASS_TEXT
-        val campoServer = campo("Server RTMP", pref.getString("server", ""), testo or InputType.TYPE_TEXT_VARIATION_URI)
-        val campoChiave = campo("Chiave di streaming", pref.getString("chiave", ""), testo or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        val campiOverlay = chiaviOverlay.indices.map { i ->
-            campo("Indirizzo overlay ${i + 1} (vuoto = nessuno)", pref.getString(chiaviOverlay[i], overlayPredefiniti[i]),
-                testo or InputType.TYPE_TEXT_VARIATION_URI)
-        }
-        val campoZoom = campo("Zoom %", pref.getInt("zoomOverlay", 100).toString(), InputType.TYPE_CLASS_NUMBER).apply { minEms = 4 }
-        val campoEmail = campo("Email dell'account per la regia", pref.getString("email", ""), testo or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
-        val campoPassword = campo("Password", pref.getString("password", ""), testo or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        val campoToken = campo("Token di Facebook (publish_video)", pref.getString("fbToken", ""), testo or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        val txtToken = TextView(this).apply { text = descriviToken() }
-        fun verificaToken() {
-            val t = campoToken.text.toString().trim()
-            if (t.isEmpty()) { txtToken.text = "Nessun token: LIVE usa il server qui sopra."; return }
-            txtToken.text = "Verifico…"
-            reteFacebook.execute {
-                val esito = try {
-                    val p = DirettaFacebook.verificaToken(t)
-                    pref.edit().putLong("fbScade", p.scadenza).putString("fbNome", p.nome).apply()
-                    descriviToken(p.nome, p.scadenza) + if ("publish_video" !in p.permessi && p.permessi.isNotEmpty()) "\n⚠ Manca il permesso publish_video" else ""
-                } catch (e: Exception) { "⚠ " + (e.message ?: "errore") }
-                runOnUiThread { txtToken.text = esito }
-            }
-        }
-        val spuntaProva = CheckBox(this).apply {
-            text = "Segui le gare di prova (aggiunge &prova)"; isChecked = pref.getBoolean("prova", false)
-        }
-        val spuntaRegia = CheckBox(this).apply {
-            text = "Accetta comandi dalla regia (📺 Onda)"; isChecked = pref.getBoolean("telecomando", true)
-        }
-        val campoRisparmio = campo("secondi", pref.getInt("risparmio", 30).toString(), InputType.TYPE_CLASS_NUMBER).apply { minEms = 3 }
-        val spuntaAdatta = CheckBox(this).apply {
-            text = "Abbassa la qualità da sola se la rete rallenta"; isChecked = pref.getBoolean("adatta", true)
-        }
-        val scelte = listOf("540" to "540p · 1,2 Mbit/s (rete debole)", "720" to "720p · 2,5 Mbit/s", "1080" to "1080p · 4,5 Mbit/s (testo più nitido)")
-        val gruppoQualita = RadioGroup(this).apply {
-            scelte.forEachIndexed { n, (codice, etichetta) ->
-                addView(RadioButton(context).apply { id = 1000 + n; text = etichetta; isChecked = codice == qualita.codice })
-            }
-        }
+    /** ⚙: apre la schermata delle impostazioni (ImpostazioniActivity); al ritorno con Salva applica le modifiche. */
+    private fun mostraImpostazioni(scheda: Int? = null) {
+        orologio.removeCallbacks(risparmio)   // finché ⚙ è aperta niente risparmio
+        qualitaPrimaDiImpostazioni = qualita.codice
+        apriImpostazioni.launch(android.content.Intent(this, ImpostazioniActivity::class.java).apply {
+            if (scheda != null) putExtra(ImpostazioniActivity.EXTRA_SCHEDA, scheda)
+        })
+    }
 
-        // Le tastiere spesso nascondono "Incolla" nei campi password: pulsante apposta
-        fun incollaIn(campo: EditText) {
-            val appunti = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val t = appunti.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()
-            if (t.isNullOrEmpty()) Toast.makeText(this, "Gli appunti sono vuoti", Toast.LENGTH_SHORT).show()
-            else { campo.setText(t); Toast.makeText(this, "Incollato", Toast.LENGTH_SHORT).show() }
-        }
-        fun riga(vararg viste: View) = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; viste.forEach { addView(it) }
-        }
-        fun pulsante(t: String, azione: () -> Unit) = Button(this).apply { text = t; setOnClickListener { azione() } }
-        fun titolo(t: String) = TextView(this).apply { text = "\n$t"; textSize = 16f }
-
-        val contenitore = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 16, 48, 0)
-            addView(riga(
-                pulsante("Server YouTube") { campoServer.setText("rtmp://a.rtmp.youtube.com/live2") },
-                pulsante("Server Facebook") { campoServer.setText("rtmps://live-api-s.facebook.com:443/rtmp") },
-                pulsante("📋 Incolla server") { incollaIn(campoServer) },
-            ))
-            addView(campoServer)
-            addView(riga(
-                pulsante("📋 Incolla chiave") { incollaIn(campoChiave) },
-                pulsante("🗑 Cancella chiave") { campoChiave.setText("") },
-            ))
-            addView(campoChiave)
-            addView(titolo("Qualità (cambiandola l'app si riavvia)"))
-            addView(gruppoQualita)
-            addView(spuntaAdatta)
-            addView(titolo("Risparmio schermo"))
-            addView(riga(TextView(context).apply { text = "In diretta, schermo scuro dopo  " }, campoRisparmio,
-                TextView(context).apply { text = "  secondi (0 = mai)" }))
-            addView(titolo("Overlay"))
-            addView(riga(
-                pulsante("1: Fascia (mini)") { campiOverlay[0].setText(overlayPredefiniti[0]) },
-                pulsante("📋 Incolla") { incollaIn(campiOverlay[0]) },
-                pulsante("✖") { campiOverlay[0].setText("") },
-            ))
-            addView(campiOverlay[0])
-            addView(riga(
-                pulsante("2: Riepilogo") { campiOverlay[1].setText(overlayPredefiniti[1]) },
-                pulsante("📋 Incolla") { incollaIn(campiOverlay[1]) },
-                pulsante("✖") { campiOverlay[1].setText("") },
-            ))
-            addView(campiOverlay[1])
-            addView(spuntaProva)
-            addView(riga(TextView(context).apply { text = "Zoom %  " }, campoZoom))
-            addView(titolo("Facebook (diretta con un tocco)"))
-            addView(riga(
-                pulsante("📋 Incolla token") { incollaIn(campoToken); verificaToken() },
-                pulsante("🗑 Cancella") { campoToken.setText(""); txtToken.text = "Nessun token: LIVE usa il server qui sopra." },
-                pulsante("Verifica") { verificaToken() },
-            ))
-            addView(campoToken)
-            addView(txtToken)
-            addView(titolo("Regia"))
-            addView(spuntaRegia)
-            addView(TextView(context).apply {
-                text = "Per mandare alla regia anteprima e stato del telefono serve un utente di Firebase " +
-                        "(Authentication → Users). Senza, i comandi funzionano lo stesso."
-            })
-            addView(riga(pulsante("📋 Incolla email") { incollaIn(campoEmail) }, pulsante("📋 Incolla password") { incollaIn(campoPassword) }))
-            addView(campoEmail)
-            addView(campoPassword)
-        }
-        val dialogo = AlertDialog.Builder(this)
-            .setTitle("Impostazioni")
-            .setView(ScrollView(this).apply { addView(contenitore) })
-            .setPositiveButton("Salva") { _, _ ->
-                val nuovaQualita = scelte.getOrNull(gruppoQualita.checkedRadioButtonId - 1000)?.first ?: qualita.codice
-                pref.edit()
-                    .putString("server", campoServer.text.toString().trim())
-                    .putString("chiave", campoChiave.text.toString().trim())
-                    .putString(chiaviOverlay[0], campiOverlay[0].text.toString().trim())
-                    .putString(chiaviOverlay[1], campiOverlay[1].text.toString().trim())
-                    .putBoolean("prova", spuntaProva.isChecked)
-                    .putBoolean("telecomando", spuntaRegia.isChecked)
-                    .putBoolean("adatta", spuntaAdatta.isChecked)
-                    .putInt("zoomOverlay", campoZoom.text.toString().toIntOrNull()?.coerceIn(10, 400) ?: 100)
-                    .putString("email", campoEmail.text.toString().trim())
-                    .putString("password", campoPassword.text.toString())
-                    .putString("fbToken", campoToken.text.toString().trim())
-                    .putString("qualita", nuovaQualita)
-                    .putInt("risparmio", campoRisparmio.text.toString().toIntOrNull()?.coerceIn(0, 3600) ?: 30)
-                    .apply()
-                if (nuovaQualita != qualita.codice) {
-                    if (stream.isStreaming) {
-                        Toast.makeText(this, "La nuova qualità vale dal prossimo avvio dell'app", Toast.LENGTH_LONG).show()
-                    } else {
-                        recreate()   // l'app si riavvia con la nuova risoluzione
-                        return@setPositiveButton
-                    }
-                }
-                if (!spuntaAdatta.isChecked && stream.isStreaming) stream.setVideoBitrateOnFly(qualita.bitrate)
-                caricaOverlay()
-                avviaCollegamenti()
+    private var qualitaPrimaDiImpostazioni = ""
+    private val apriImpostazioni = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { esito ->
+        rimandaRisparmio()
+        if (esito.resultCode != RESULT_OK) return@registerForActivityResult
+        val nuovaQualita = pref().getString("qualita", "720") ?: "720"
+        if (nuovaQualita != qualitaPrimaDiImpostazioni) {
+            if (stream.isStreaming) {
+                Toast.makeText(this, "La nuova qualità vale dal prossimo avvio dell'app", Toast.LENGTH_LONG).show()
+            } else {
+                recreate()   // l'app si riavvia con la nuova risoluzione
+                return@registerForActivityResult
             }
-            .setNegativeButton("Annulla", null)
-            .create()
-        dialogo.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        // Finché ⚙ è aperta niente risparmio; alla chiusura il conto riparte
-        orologio.removeCallbacks(risparmio)
-        dialogo.setOnDismissListener { rimandaRisparmio() }
-        dialogo.show()
+        }
+        if (!pref().getBoolean("adatta", true) && stream.isStreaming) stream.setVideoBitrateOnFly(qualita.bitrate)
+        caricaOverlay()
+        avviaCollegamenti()
     }
 
     // ---------------- Aspetto dei pulsanti ----------------

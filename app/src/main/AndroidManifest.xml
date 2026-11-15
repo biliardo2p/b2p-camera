@@ -26,6 +26,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Impostazioni: schermata a parte, anche in verticale, la tastiera non copre i campi -->
+        <activity
+            android:name=".ImpostazioniActivity"
+            android:exported="false"
+            android:label="Impostazioni"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 
 </manifest>
