@@ -1,6 +1,6 @@
 # B2P Camera – app Android per le dirette dal telefono
 
-Versione 26.10.0 (15/11/2026). Prima app del circolo per trasmettere dalla fotocamera del telefono a YouTube o Facebook,
+Versione 26.11.0 (15/11/2026). Prima app del circolo per trasmettere dalla fotocamera del telefono a YouTube o Facebook,
 senza pubblicità né watermark. Uso personale: si installa a mano (APK), non passa dal Play Store.
 
 **Stato**: 09/11/2026 progetto creato in `C:\Android\B2PCamera` sul PC personale, build riuscita, provata sul telefono:
@@ -36,6 +36,16 @@ anteprima e comandi funzionano. Manca la prova di una diretta vera.
 - `versionCode` = **AA×10000 + major×100 + minor** (26.10.0 = 261000; 26.10.1 = 261001). Major e minor sempre sotto 100.
 - Nuovo anno: major riparte da 1 (27.1.0 = 271000), sempre più grande dei codici dell'anno prima.
 - Release su GitHub `v26.10.0`, file `B2PCamera-26.10.0.apk`. Le versioni fino alla 0.9 (versionCode 1–7) restano come storia.
+
+## Novità della 26.11.0 (15/11/2026) – diretta avviata dalla regia
+- Dal pannello 📺 Onda della regia, sezione 📱 Telefono → **Diretta**: destinazione (Facebook automatica o server del telefono),
+  **titolo** (proposto dalla gara aperta in regia, modificabile), **Solo io / Pubblica**, **● Avvia diretta** e
+  **■ Ferma diretta** (con conferma; su Facebook chiude anche la diretta). Il telefono deve solo essere acceso, con l'app aperta.
+- Avvia diretta imposta da solo le **gare di prova** dell'overlay: attive se la gara aperta in regia è di prova, spente se no.
+  C'è anche il pulsante "Overlay: gare di prova / gare pubbliche" per cambiarle a mano.
+- Comandi nuovi nel nodo `camera`: `prova` (bool), `avvia` (contatore, con `lv` = {dest: "fb"|"srv", titolo, pub, prova}), `ferma`.
+- Nello stato mandato alla regia: `prova`, `fb` (c'è il token), `srv` (server impostato), `dest` (dove sta trasmettendo),
+  `fbPub`, `msg`/`msgT` (ultimo errore: token mancante, diretta non creata…, mostrato nel pannello).
 
 ## Novità della 26.10.0 (15/11/2026) – diretta Facebook con un tocco
 - Niente più Live Producer: con il **token di Facebook** in ⚙ → Facebook, **LIVE** chiede "Dove trasmettere?":

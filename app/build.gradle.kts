@@ -17,8 +17,8 @@ android {
         applicationId = "it.biliardo2p.camera"
         minSdk = 24
         targetSdk = 37
-        versionCode = 261000   // calendar versioning: AA×10000 + major×100 + minor (vedi README)
-        versionName = "26.10.0"
+        versionCode = 261100   // calendar versioning: AA×10000 + major×100 + minor (vedi README)
+        versionName = "26.11.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

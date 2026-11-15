@@ -1,6 +1,6 @@
 package it.biliardo2p.camera
 
-// B2P Camera – versione 26.10.0 (diretta Facebook con un tocco)
+// B2P Camera – versione 26.11.0 (diretta avviata dalla regia)
 // Una sola schermata: anteprima della fotocamera, pulsanti a destra, cursori in basso (zoom, fuoco, bolla).
 // La parte difficile (codifica video/audio e invio RTMP) la fa la libreria RootEncoder.
 // Altri file: Telecomando.kt (comandi dalla regia), InvioRegia.kt (stato e anteprima verso la regia),
@@ -162,6 +162,12 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private val reteFacebook = Executors.newSingleThreadExecutor()
     private var direttaFacebook: String? = null     // id della diretta creata su Facebook, finché è in onda
     private fun tokenFacebook() = pref().getString("fbToken", "")?.trim() ?: ""
+    private fun serverPronto() = !(pref().getString("server", "").isNullOrBlank() || pref().getString("chiave", "").isNullOrBlank())
+
+    // Ultimo messaggio importante (errori della diretta), mandato anche alla regia nello stato
+    private var messaggio = ""
+    private var messaggioT = 0L
+    private fun annota(testo: String) { messaggio = testo; messaggioT = System.currentTimeMillis(); orologio.post(statoSubito) }
 
     private fun pref() = getSharedPreferences("diretta", Context.MODE_PRIVATE)
 
@@ -439,6 +445,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             try {
                 val d = DirettaFacebook.creaDiretta(token, titolo, pubblica)
                 runOnUiThread {
+                    annota("")
                     direttaFacebook = d.id
                     txtStato.text = "Connessione a Facebook…"
                     stream.startStream(d.indirizzo)
@@ -447,6 +454,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             } catch (e: Exception) {
                 runOnUiThread {
                     txtStato.text = "Diretta Facebook non creata"
+                    annota("Diretta Facebook non creata: " + (e.message ?: "errore sconosciuto"))
                     mostraErrore("Diretta Facebook non creata", e.message ?: "errore sconosciuto")
                 }
             }
@@ -470,6 +478,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
                         txtStato.text = "Diretta chiusa su Facebook"
                     } else {
                         txtStato.text = "Diretta fermata"
+                        annota("Facebook non ha chiuso la diretta: $errore")
                         mostraErrore("Facebook non ha chiuso la diretta",
                             "$errore\n\nL'invio è fermo: Facebook la chiuderà da solo fra qualche minuto, oppure chiudila da Facebook.")
                     }
@@ -802,6 +811,14 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         }
     }
 
+    /** Gare di prova per l'overlay (spunta di ⚙): se cambia, le pagine si ricaricano. */
+    private fun impostaProva(prova: Boolean) {
+        if (pref().getBoolean("prova", false) == prova) return
+        pref().edit().putBoolean("prova", prova).apply()
+        caricaOverlay()
+        orologio.post(statoSubito)
+    }
+
     /** Applica la sola voce k appena cambiata dal pannello 📺 Onda della regia. */
     private fun eseguiComando(c: JSONObject) {
         if (!pronto) return
@@ -826,6 +843,29 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             "ev" -> { impostaEv(c.optDouble("ev", 0.0).toFloat()); "esposizione " + txtEsposizione.text }
             "rot" -> { impostaBolla(c.optDouble("rot", 0.0).toFloat()); String.format(Locale.ITALY, "bolla %.1f°", angoloBolla) }
             "bolla" -> { bollaAutomatica(); "metti in bolla" }
+            "prova" -> {
+                impostaProva(c.optBoolean("prova", false))
+                if (pref().getBoolean("prova", false)) "overlay: gare di prova" else "overlay: gare pubbliche"
+            }
+            "avvia" -> {
+                // Diretta avviata dalla regia: lv = {dest: "fb"|"srv", titolo, pub, prova}
+                if (stream.isStreaming) return
+                val lv = c.optJSONObject("lv") ?: JSONObject()
+                impostaProva(lv.optBoolean("prova", false))
+                if (lv.optString("dest", "fb") == "fb") {
+                    if (tokenFacebook().isEmpty()) { annota("Manca il token di Facebook sul telefono (⚙ → Facebook)"); "diretta non avviata: manca il token" }
+                    else {
+                        val pub = lv.optBoolean("pub", false)
+                        pref().edit().putBoolean("fbPubblica", pub).apply()
+                        creaDirettaFacebook(lv.optString("titolo").ifBlank { "Biliardo Seconda Passione" }, pub)
+                        "avvio diretta Facebook" + if (pub) " (pubblica)" else " (solo io)"
+                    }
+                } else {
+                    if (!serverPronto()) { annota("Server o chiave non impostati sul telefono (⚙)"); "diretta non avviata: server mancante" }
+                    else { avviaSuServer(); "avvio diretta sul server" }
+                }
+            }
+            "ferma" -> { if (!stream.isStreaming) return; fermaDiretta(); "diretta fermata" }
             "q" -> {
                 // Qualità dalla regia: l'app si riavvia con la nuova risoluzione (solo fuori diretta)
                 val q = c.optString("q")
@@ -872,6 +912,13 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             .put("fuoco", barFuoco.progress)
             .put("rot", angoloBolla.toDouble())
             .put("ael", esposizioneBloccata)
+            .put("prova", pref().getBoolean("prova", false))
+            .put("fb", tokenFacebook().isNotEmpty())
+            .put("srv", serverPronto())
+            .put("dest", if (!stream.isStreaming) "" else if (direttaFacebook != null) "fb" else "srv")
+            .put("fbPub", pref().getBoolean("fbPubblica", false))
+            .put("msg", messaggio)
+            .put("msgT", messaggioT)
             .put("ev", Math.round(indiceEv * passoEv() * 10) / 10.0)
             .put("q", qualita.nome)
             .put("t", System.currentTimeMillis()))
