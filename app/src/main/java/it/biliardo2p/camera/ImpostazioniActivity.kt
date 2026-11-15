@@ -259,7 +259,7 @@ class ImpostazioniActivity : AppCompatActivity() {
                 nota("In diretta lo schermo si scurisce e i comandi spariscono; la diretta continua. Il primo tocco lo riaccende.")),
             scheda("Da sapere",
                 nota("• Lo schermo resta sempre acceso: se si spegne o si esce dall'app, Android ferma la fotocamera.\n" +
-                        "• L'occhio in alto a sinistra nasconde o mostra tutti i comandi.\n" +
+                        "• L'occhio in alto a sinistra (o una pressione lunga sull'anteprima) nasconde o mostra tutti i comandi.\n" +
                         "• In diretta conviene attivare “Non disturbare”.")),
         )
     }

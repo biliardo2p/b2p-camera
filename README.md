@@ -191,7 +191,7 @@ anteprima e comandi funzionano. Manca la prova di una diretta vera.
 3. Diretta in verticale, registrazione locale. (Scelta della qualità: fatta nella 0.6.)
 4. Logo piccolo nel titolo dell'overlay: nella WebView del telefono (disegno software) un'immagine grande ridotta a 28 px
    viene seghettata; soluzione lato sito: una versione piccola del logo (es. 56 px di altezza) solo per overlay/mini.
-5. Schermata ⚙ in verticale, separata, per non avere la tastiera sopra i campi.
+5. (fatto nella 26.13.0) Schermata ⚙ separata, anche in verticale, divisa in schede.
 6. Telecronaca: oggi basta un microfono a filo o un radiomicrofono USB-C collegato al telefono (Android lo usa da solo);
    possibile seguito: scelta del microfono in ⚙ (MicrophoneSource.setPreferredDevice).
 
