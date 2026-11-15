@@ -1,6 +1,6 @@
 package it.biliardo2p.camera
 
-// B2P Camera – versione 0.9 (esposizione)
+// B2P Camera – versione 26.10.0 (diretta Facebook con un tocco)
 // Una sola schermata: anteprima della fotocamera, pulsanti a destra, cursori in basso (zoom, fuoco, bolla).
 // La parte difficile (codifica video/audio e invio RTMP) la fa la libreria RootEncoder.
 // Altri file: Telecomando.kt (comandi dalla regia), InvioRegia.kt (stato e anteprima verso la regia),
@@ -158,6 +158,11 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private var regiaCollegata = false
     private val lavori = Executors.newSingleThreadExecutor()   // per comprimere le anteprime
 
+    // --- Diretta Facebook con la Live Video API (DirettaFacebook.kt) ---
+    private val reteFacebook = Executors.newSingleThreadExecutor()
+    private var direttaFacebook: String? = null     // id della diretta creata su Facebook, finché è in onda
+    private fun tokenFacebook() = pref().getString("fbToken", "")?.trim() ?: ""
+
     private fun pref() = getSharedPreferences("diretta", Context.MODE_PRIVATE)
 
     // Chiede i permessi di fotocamera e microfono al primo avvio
@@ -273,6 +278,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         avviaCollegamenti()
         orologio.post(battito)
         aggiornaPulsanti()
+        controllaScadenzaToken()
     }
 
     /**
@@ -352,25 +358,171 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
 
     // ---------------- Diretta ----------------
 
+    /** LIVE: con il token di Facebook in ⚙ si sceglie dove trasmettere, altrimenti si usa il server di ⚙. */
     private fun avviaDiretta() {
         val server = pref().getString("server", "") ?: ""
         val chiave = pref().getString("chiave", "") ?: ""
-        if (server.isBlank() || chiave.isBlank()) {
-            Toast.makeText(this, "Prima imposta server e chiave (⚙)", Toast.LENGTH_LONG).show()
-            mostraImpostazioni()
+        val serverPronto = server.isNotBlank() && chiave.isNotBlank()
+        if (tokenFacebook().isEmpty()) {
+            if (serverPronto) avviaSuServer() else {
+                Toast.makeText(this, "Prima imposta server e chiave, oppure il token di Facebook (⚙)", Toast.LENGTH_LONG).show()
+                mostraImpostazioni()
+            }
             return
         }
+        val voci = mutableListOf("Diretta Facebook (automatica)")
+        if (serverPronto) voci += "Server di ⚙: " + server.removePrefix("rtmps://").removePrefix("rtmp://").substringBefore('/')
+        AlertDialog.Builder(this)
+            .setTitle("Dove trasmettere?")
+            .setItems(voci.toTypedArray()) { _, n -> if (n == 0) mostraDirettaFacebook() else avviaSuServer() }
+            .setNegativeButton("Annulla", null)
+            .show()
+    }
+
+    private fun avviaSuServer() {
+        val server = pref().getString("server", "") ?: ""
+        val chiave = pref().getString("chiave", "") ?: ""
+        direttaFacebook = null
         txtStato.text = "Connessione…"
         stream.startStream(server.trimEnd('/') + "/" + chiave)
         aggiornaPulsanti()
     }
 
+    /** Finestra della diretta Facebook: titolo (proposto dalla gara in corso) e pubblico, poi "Vai in diretta". */
+    private fun mostraDirettaFacebook() {
+        val campoTitolo = EditText(this).apply {
+            hint = "Titolo della diretta"
+            setText("…")
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
+        }
+        val pubblica = pref().getBoolean("fbPubblica", false)
+        val gruppo = RadioGroup(this).apply {
+            orientation = RadioGroup.HORIZONTAL
+            addView(RadioButton(context).apply { id = 2001; text = "Solo io (prova)"; isChecked = !pubblica })
+            addView(RadioButton(context).apply { id = 2002; text = "Pubblica"; isChecked = pubblica })
+        }
+        val contenitore = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 16, 48, 0)
+            addView(campoTitolo)
+            addView(gruppo)
+            addView(TextView(context).apply {
+                text = "Va sul tuo profilo e parte appena arriva il video. Per il gruppo: Condividi dal post, come sempre."
+            })
+        }
+        // Titolo proposto dalla gara pubblicata in corso (in sottofondo: legge il database del sito)
+        val prova = pref().getBoolean("prova", false)
+        reteFacebook.execute {
+            val t = DirettaFacebook.titoloProposto(indirizzoDb, prova)
+            runOnUiThread { if (campoTitolo.text.toString() == "…") campoTitolo.setText(t) }
+        }
+        val dialogo = AlertDialog.Builder(this)
+            .setTitle("Diretta Facebook")
+            .setView(ScrollView(this).apply { addView(contenitore) })
+            .setPositiveButton("Vai in diretta") { _, _ ->
+                val titolo = campoTitolo.text.toString().trim().ifEmpty { "Biliardo Seconda Passione" }
+                val tuttiPossonoVedere = gruppo.checkedRadioButtonId == 2002
+                pref().edit().putBoolean("fbPubblica", tuttiPossonoVedere).apply()
+                creaDirettaFacebook(titolo, tuttiPossonoVedere)
+            }
+            .setNegativeButton("Annulla", null)
+            .create()
+        dialogo.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        dialogo.show()
+    }
+
+    private fun creaDirettaFacebook(titolo: String, pubblica: Boolean) {
+        val token = tokenFacebook()
+        txtStato.text = "Creo la diretta su Facebook…"
+        reteFacebook.execute {
+            try {
+                val d = DirettaFacebook.creaDiretta(token, titolo, pubblica)
+                runOnUiThread {
+                    direttaFacebook = d.id
+                    txtStato.text = "Connessione a Facebook…"
+                    stream.startStream(d.indirizzo)
+                    aggiornaPulsanti()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    txtStato.text = "Diretta Facebook non creata"
+                    mostraErrore("Diretta Facebook non creata", e.message ?: "errore sconosciuto")
+                }
+            }
+        }
+    }
+
+    /** STOP: prima si chiude la diretta su Facebook (resta come video), poi si ferma l'invio. */
     private fun fermaDiretta() {
         disattivaRisparmio()
+        val id = direttaFacebook
+        direttaFacebook = null
+        if (id != null) {
+            val token = tokenFacebook()
+            txtStato.text = "Chiudo la diretta su Facebook…"
+            reteFacebook.execute {
+                val errore = try { DirettaFacebook.terminaDiretta(token, id); null } catch (e: Exception) { e.message }
+                runOnUiThread {
+                    stream.stopStream()
+                    mbit = 0f
+                    if (errore == null) {
+                        txtStato.text = "Diretta chiusa su Facebook"
+                    } else {
+                        txtStato.text = "Diretta fermata"
+                        mostraErrore("Facebook non ha chiuso la diretta",
+                            "$errore\n\nL'invio è fermo: Facebook la chiuderà da solo fra qualche minuto, oppure chiudila da Facebook.")
+                    }
+                    aggiornaPulsanti()
+                }
+            }
+            return
+        }
         stream.stopStream()
         mbit = 0f
         txtStato.text = "Diretta fermata"
         aggiornaPulsanti()
+    }
+
+    private fun descriviToken(): String {
+        if (tokenFacebook().isEmpty()) return "Nessun token: LIVE usa il server qui sopra."
+        return descriviToken(pref().getString("fbNome", "") ?: "", pref().getLong("fbScade", -1L))
+    }
+
+    private fun descriviToken(nome: String, scade: Long): String {
+        val quando = when {
+            scade < 0L -> "scadenza da verificare"
+            scade == 0L -> "non scade"
+            else -> "scade il " + java.text.SimpleDateFormat("dd/MM/yyyy", Locale.ITALY).format(java.util.Date(scade)) +
+                    " (fra " + ((scade - System.currentTimeMillis()) / 86_400_000L) + " giorni)"
+        }
+        return (if (nome.isNotEmpty()) "Profilo: $nome · " else "") + quando
+    }
+
+    /** Diretta caduta del tutto: si chiude anche su Facebook, senza messaggi (se non riesce, la chiude Facebook). */
+    private fun chiudiFacebookInSilenzio() {
+        val id = direttaFacebook ?: return
+        direttaFacebook = null
+        val token = tokenFacebook()
+        reteFacebook.execute { runCatching { DirettaFacebook.terminaDiretta(token, id) } }
+    }
+
+    private fun mostraErrore(titolo: String, testo: String) {
+        AlertDialog.Builder(this).setTitle(titolo).setMessage(testo).setPositiveButton("OK", null).show()
+    }
+
+    /** All'avvio: avviso se il token di Facebook scade fra meno di 7 giorni (scadenza letta con "Verifica" in ⚙). */
+    private fun controllaScadenzaToken() {
+        if (tokenFacebook().isEmpty()) return
+        val scade = pref().getLong("fbScade", 0L)
+        if (scade <= 0L) return
+        val giorni = ((scade - System.currentTimeMillis()) / 86_400_000L).toInt()
+        val testo = when {
+            giorni < 0 -> "Il token di Facebook è scaduto: generane uno nuovo e incollalo in ⚙ → Facebook."
+            giorni < 7 -> "Il token di Facebook scade fra $giorni giorni: rinnovalo (⚙ → Facebook)."
+            else -> return
+        }
+        mostraErrore("Token di Facebook", testo)
     }
 
     // ---------------- Microfono e immagine ----------------
@@ -759,6 +911,21 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         val campoZoom = campo("Zoom %", pref.getInt("zoomOverlay", 100).toString(), InputType.TYPE_CLASS_NUMBER).apply { minEms = 4 }
         val campoEmail = campo("Email dell'account per la regia", pref.getString("email", ""), testo or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
         val campoPassword = campo("Password", pref.getString("password", ""), testo or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val campoToken = campo("Token di Facebook (publish_video)", pref.getString("fbToken", ""), testo or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val txtToken = TextView(this).apply { text = descriviToken() }
+        fun verificaToken() {
+            val t = campoToken.text.toString().trim()
+            if (t.isEmpty()) { txtToken.text = "Nessun token: LIVE usa il server qui sopra."; return }
+            txtToken.text = "Verifico…"
+            reteFacebook.execute {
+                val esito = try {
+                    val p = DirettaFacebook.verificaToken(t)
+                    pref.edit().putLong("fbScade", p.scadenza).putString("fbNome", p.nome).apply()
+                    descriviToken(p.nome, p.scadenza) + if ("publish_video" !in p.permessi && p.permessi.isNotEmpty()) "\n⚠ Manca il permesso publish_video" else ""
+                } catch (e: Exception) { "⚠ " + (e.message ?: "errore") }
+                runOnUiThread { txtToken.text = esito }
+            }
+        }
         val spuntaProva = CheckBox(this).apply {
             text = "Segui le gare di prova (aggiunge &prova)"; isChecked = pref.getBoolean("prova", false)
         }
@@ -824,6 +991,14 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             addView(campiOverlay[1])
             addView(spuntaProva)
             addView(riga(TextView(context).apply { text = "Zoom %  " }, campoZoom))
+            addView(titolo("Facebook (diretta con un tocco)"))
+            addView(riga(
+                pulsante("📋 Incolla token") { incollaIn(campoToken); verificaToken() },
+                pulsante("🗑 Cancella") { campoToken.setText(""); txtToken.text = "Nessun token: LIVE usa il server qui sopra." },
+                pulsante("Verifica") { verificaToken() },
+            ))
+            addView(campoToken)
+            addView(txtToken)
             addView(titolo("Regia"))
             addView(spuntaRegia)
             addView(TextView(context).apply {
@@ -850,6 +1025,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
                     .putInt("zoomOverlay", campoZoom.text.toString().toIntOrNull()?.coerceIn(10, 400) ?: 100)
                     .putString("email", campoEmail.text.toString().trim())
                     .putString("password", campoPassword.text.toString())
+                    .putString("fbToken", campoToken.text.toString().trim())
                     .putString("qualita", nuovaQualita)
                     .putInt("risparmio", campoRisparmio.text.toString().toIntOrNull()?.coerceIn(0, 3600) ?: 30)
                     .apply()
@@ -922,7 +1098,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     }
 
     override fun onConnectionSuccess() = onMainThreadHandler {
-        txtStato.text = "🔴 IN DIRETTA · ${qualita.nome}"
+        txtStato.text = "🔴 IN DIRETTA · ${qualita.nome}" + if (direttaFacebook != null) " · Facebook" else ""
         aggiornaPulsanti()
         rimandaRisparmio()
     }
@@ -934,6 +1110,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             stream.stopStream()
             onMainThreadHandler {
                 disattivaRisparmio()
+                chiudiFacebookInSilenzio()
                 txtStato.text = "Errore: $reason"
                 aggiornaPulsanti()
             }
@@ -960,6 +1137,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         stream.stopStream()
         onMainThreadHandler {
             disattivaRisparmio()
+            chiudiFacebookInSilenzio()
             txtStato.text = "Chiave rifiutata dal server"
             aggiornaPulsanti()
         }
@@ -973,6 +1151,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         telecomando?.ferma()
         invio?.chiudi()
         lavori.shutdownNow()
+        reteFacebook.shutdownNow()
         if (pronto) {
             if (stream.isStreaming) stream.stopStream()
             stream.release()

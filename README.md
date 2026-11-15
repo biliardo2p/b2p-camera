@@ -1,6 +1,6 @@
 # B2P Camera – app Android per le dirette dal telefono
 
-Versione 0.9 (13/11/2026). Prima app del circolo per trasmettere dalla fotocamera del telefono a YouTube o Facebook,
+Versione 26.10.0 (15/11/2026). Prima app del circolo per trasmettere dalla fotocamera del telefono a YouTube o Facebook,
 senza pubblicità né watermark. Uso personale: si installa a mano (APK), non passa dal Play Store.
 
 **Stato**: 09/11/2026 progetto creato in `C:\Android\B2PCamera` sul PC personale, build riuscita, provata sul telefono:
@@ -30,6 +30,32 @@ anteprima e comandi funzionano. Manca la prova di una diretta vera.
 - **Risparmio schermo**: in diretta, dopo 30 secondi senza tocchi (⚙ → Risparmio schermo; 0 = mai) luminosità al minimo,
   pulsanti nascosti e velo quasi nero con "🔴 In diretta · Mbit/s". Il primo tocco riaccende soltanto (non diventa un comando).
   Con ⚙ aperta non scatta. Si spegne da solo quando la diretta finisce o cade.
+
+## Numeri di versione (calendar versioning, dalla 26.10.0)
+- `versionName` = **AA.major.minor**: anno a due cifre, poi numero della versione importante e della correzione (es. 26.10.0, 26.10.1, 26.11.0).
+- `versionCode` = **AA×10000 + major×100 + minor** (26.10.0 = 261000; 26.10.1 = 261001). Major e minor sempre sotto 100.
+- Nuovo anno: major riparte da 1 (27.1.0 = 271000), sempre più grande dei codici dell'anno prima.
+- Release su GitHub `v26.10.0`, file `B2PCamera-26.10.0.apk`. Le versioni fino alla 0.9 (versionCode 1–7) restano come storia.
+
+## Novità della 26.10.0 (15/11/2026) – diretta Facebook con un tocco
+- Niente più Live Producer: con il **token di Facebook** in ⚙ → Facebook, **LIVE** chiede "Dove trasmettere?":
+  **Diretta Facebook (automatica)** o il server di ⚙ (YouTube o altro, come prima).
+- Diretta Facebook: titolo proposto dalla gara pubblicata in corso (indice del sito, come `?overlay&live`; con la spunta
+  "Segui le gare di prova" le gare di prova) + data, modificabile; pubblico **Solo io (prova)** / **Pubblica** (si ricorda l'ultima scelta).
+  L'app chiama `POST /v26.0/me/live_videos` con `status=LIVE_NOW`, prende `secure_stream_url` (RTMPS) e parte;
+  la diretta va in onda sul profilo appena arriva il video.
+- **STOP**: prima `POST /<id>?end_live_video=true` (la diretta resta come video), poi ferma l'invio. Se la connessione cade
+  del tutto, la diretta su Facebook viene chiusa da sola.
+- Errori di Facebook in chiaro (token scaduto, permesso mancante, troppe richieste…).
+- ⚙ → Facebook: token nascosto come la chiave, **📋 Incolla token**, **🗑 Cancella**, **Verifica** (profilo, scadenza, permesso
+  publish_video con `GET /me` e `GET /debug_token`). All'avvio avviso se il token scade fra meno di 7 giorni o è scaduto.
+- Codice in `DirettaFacebook.kt`. Il token è come una password: resta nel telefono, mai in chat né in screenshot.
+- Restano a mano: **condividere nel gruppo** (Condividi dal post; l'API dei gruppi non esiste più). YouTube invariato.
+- App Meta: solo il caso d'uso "Access the Live Video API", modalità sviluppo, Enrico amministratore. Token utente con
+  `publish_video` da Graph API Explorer, esteso a ~60 giorni con il Debugger dei token. Le regole Meta prevedono la Live Video API
+  per sorgenti diverse dalle fotocamere dei telefoni: per uso personale in modalità sviluppo funziona, ma l'app non sarebbe
+  pubblicabile né approvabile.
+- In futuro, quando la Pagina del circolo potrà trasmettere: `POST /<PAGE_ID>/live_videos` con il token della Pagina (non scade).
 
 ## Novità della 0.9 (13/11/2026) – esposizione
 - In basso una quarta riga: **lucchetto** = blocca l'esposizione com'è in quel momento (la luminosità non cambia più
