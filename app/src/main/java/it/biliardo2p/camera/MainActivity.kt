@@ -1,6 +1,6 @@
 package it.biliardo2p.camera
 
-// B2P Camera – versione 26.11.0 (diretta avviata dalla regia)
+// B2P Camera – versione 26.12.0 (comandi nascondibili)
 // Una sola schermata: anteprima della fotocamera, pulsanti a destra, cursori in basso (zoom, fuoco, bolla).
 // La parte difficile (codifica video/audio e invio RTMP) la fa la libreria RootEncoder.
 // Altri file: Telecomando.kt (comandi dalla regia), InvioRegia.kt (stato e anteprima verso la regia),
@@ -122,6 +122,10 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
 
     private var cameraAccesa = true
     private var fuocoManuale = false
+
+    // --- Comandi nascosti (occhio in alto a sinistra) ---
+    private var controlliNascosti = false
+    private val idControlli = listOf(R.id.colonna, R.id.pannello, R.id.boxStato)
 
     // --- Risparmio schermo: in diretta, dopo N secondi senza tocchi, luminosità al minimo e velo nero ---
     private var risparmioAttivo = false
@@ -259,7 +263,12 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         if (anteprima.holder.surface?.isValid == true && !stream.isOnPreview) avviaAnteprima()
 
         // Tocco sull'immagine = metti a fuoco lì (solo con autofocus attivo)
+        // Pressione lunga sull'anteprima = mostra/nascondi i comandi (come l'occhio)
+        val pressioneLunga = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onLongPress(e: MotionEvent) { impostaControlli(!controlliNascosti) }
+        })
         anteprima.setOnTouchListener { v, evento ->
+            pressioneLunga.onTouchEvent(evento)
             if (!fuocoManuale) camera.tapToFocus(v, evento)
             true
         }
@@ -274,6 +283,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         btnEsposizione.setOnLongClickListener { impostaEv(0f); true }
         findViewById<Button>(R.id.btnImpostazioni).setOnClickListener { mostraImpostazioni() }
         findViewById<Button>(R.id.btnBolla).setOnClickListener { bollaAutomatica() }
+        findViewById<Button>(R.id.btnControlli).setOnClickListener { impostaControlli(!controlliNascosti) }
         findViewById<Button>(R.id.btnBolla).setOnLongClickListener { impostaBolla(0f); true }
 
         barZoom.setOnSeekBarChangeListener(cursore { valore -> impostaZoom(valore) })
@@ -310,6 +320,15 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         }
     }
 
+    // ---------------- Comandi nascosti ----------------
+
+    /** Nasconde o mostra pulsanti, cursori e scritte; resta solo l'occhio. Il velo del risparmio schermo è a parte. */
+    private fun impostaControlli(nascosti: Boolean) {
+        controlliNascosti = nascosti
+        if (!risparmioAttivo) idControlli.forEach { findViewById<View>(it).visibility = if (nascosti) View.INVISIBLE else View.VISIBLE }
+        findViewById<MaterialButton>(R.id.btnControlli).setIconResource(if (nascosti) R.drawable.ic_visibility else R.drawable.ic_visibility_off)
+    }
+
     // ---------------- Risparmio schermo ----------------
     //
     // Lo schermo deve restare acceso (spento, Android toglie la fotocamera all'app e la diretta si ferma),
@@ -339,7 +358,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         if (!pronto || !stream.isStreaming || risparmioAttivo) return
         risparmioAttivo = true
         window.attributes = window.attributes.apply { screenBrightness = 0.01f }
-        listOf(R.id.colonna, R.id.pannello, R.id.boxStato).forEach { findViewById<View>(it).visibility = View.INVISIBLE }
+        (idControlli + R.id.btnControlli).forEach { findViewById<View>(it).visibility = View.INVISIBLE }
         findViewById<View>(R.id.velo).visibility = View.VISIBLE
         aggiornaVelo()
     }
@@ -351,7 +370,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         window.attributes = window.attributes.apply {
             screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         }
-        listOf(R.id.colonna, R.id.pannello, R.id.boxStato).forEach { findViewById<View>(it).visibility = View.VISIBLE }
+        findViewById<View>(R.id.btnControlli).visibility = View.VISIBLE
+        impostaControlli(controlliNascosti)   // si torna com'era: comandi visibili o nascosti
         findViewById<View>(R.id.velo).visibility = View.GONE
     }
 

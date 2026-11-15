@@ -1,6 +1,6 @@
 # B2P Camera – app Android per le dirette dal telefono
 
-Versione 26.11.0 (15/11/2026). Prima app del circolo per trasmettere dalla fotocamera del telefono a YouTube o Facebook,
+Versione 26.12.0 (15/11/2026). Prima app del circolo per trasmettere dalla fotocamera del telefono a YouTube o Facebook,
 senza pubblicità né watermark. Uso personale: si installa a mano (APK), non passa dal Play Store.
 
 **Stato**: 09/11/2026 progetto creato in `C:\Android\B2PCamera` sul PC personale, build riuscita, provata sul telefono:
@@ -36,6 +36,11 @@ anteprima e comandi funzionano. Manca la prova di una diretta vera.
 - `versionCode` = **AA×10000 + major×100 + minor** (26.10.0 = 261000; 26.10.1 = 261001). Major e minor sempre sotto 100.
 - Nuovo anno: major riparte da 1 (27.1.0 = 271000), sempre più grande dei codici dell'anno prima.
 - Release su GitHub `v26.10.0`, file `B2PCamera-26.10.0.apk`. Le versioni fino alla 0.9 (versionCode 1–7) restano come storia.
+
+## Novità della 26.12.0 (15/11/2026) – comandi nascondibili
+- **Occhio** in alto a sinistra (sempre visibile, semitrasparente): nasconde o mostra pulsanti, cursori e scritte, per vedere
+  bene inquadratura e overlay. Stessa cosa con una **pressione lunga sull'anteprima** (il tocco breve resta la messa a fuoco).
+- Il risparmio schermo copre anche l'occhio; al risveglio i comandi tornano com'erano (visibili o nascosti).
 
 ## Novità della 26.11.0 (15/11/2026) – diretta avviata dalla regia
 - Dal pannello 📺 Onda della regia, sezione 📱 Telefono → **Diretta**: destinazione (Facebook automatica o server del telefono),
